@@ -1,0 +1,265 @@
+<?php
+
+  #[AllowDynamicProperties]
+  class job_agent_seo {
+    public $id = __CLASS__;
+    public $name = 'Agent SEO';
+    public $description = 'Generates robots.txt and llms.txt for search engines, LLMs, and agents on a configurable schedule (with live inventory), and serves the sitemap at /sitemap.xml.';
+    public $author = 'Grimtech';
+    public $version = '1.1.0';
+    public $website = 'https://shop.grimtech.net';
+    public $priority = 0;
+
+    public function process($force, $last_run) {
+
+      if (empty($this->settings['status'])) return;
+
+      if (empty($force)) {
+        if (strtotime($last_run) > strtotime('-'. $this->regen_interval() .' seconds')) return;
+      }
+
+      echo 'Generating robots.txt and llms.txt...' . PHP_EOL;
+
+      $ttl = $this->regen_interval();
+
+      $robots = $this->generate_robots();
+      cache::set(cache::token('agent_seo_robots', ['domain'], 'file', $ttl), $robots);
+
+      list($llms, $product_count, $category_count) = $this->generate_llms();
+      cache::set(cache::token('agent_seo_llms', ['domain'], 'file', $ttl), $llms);
+
+      echo "Generated llms.txt ($product_count products, $category_count categories) and robots.txt." . PHP_EOL;
+    }
+
+    function settings() {
+
+      return [
+        [
+          'key' => 'status',
+          'default_value' => '1',
+          'title' => language::translate(__CLASS__.':title_status', 'Status'),
+          'description' => language::translate(__CLASS__.':description_status', 'Enables or disables the module. When disabled, /robots.txt and /llms.txt stop responding.'),
+          'function' => 'toggle("e/d")',
+        ],
+        [
+          'key' => 'regen_hours',
+          'default_value' => '24',
+          'title' => language::translate(__CLASS__.':title_regen_hours', 'Regeneration interval (hours)'),
+          'description' => language::translate(__CLASS__.':description_regen_hours', 'How often robots.txt and llms.txt are regenerated (inventory listing refresh). Minimum 1 hour. Applies immediately; the next scheduled run uses the new interval.'),
+          'function' => 'number()',
+        ],
+        [
+          'key' => 'priority',
+          'default_value' => '0',
+          'title' => language::translate(__CLASS__.':title_priority', 'Priority'),
+          'description' => language::translate(__CLASS__.':description_priority', 'Process this module in the given priority order.'),
+          'function' => 'number()',
+        ],
+      ];
+    }
+
+  ######################################################################
+
+    public function regen_interval() {
+      $hours = isset($this->settings['regen_hours']) ? (int)$this->settings['regen_hours'] : 24;
+      return max(1, $hours) * 3600;
+    }
+
+    public function apply_defaults() {
+      $this->settings = [];
+      foreach ($this->settings() as $setting) {
+        $this->settings[$setting['key']] = $setting['default_value'];
+      }
+      $this->status = (isset($this->settings['status']) && preg_match('#^(1|active|enabled|on|true|yes)$#i', $this->settings['status'])) ? 1 : 0;
+      $this->priority = isset($this->settings['priority']) ? (int)$this->settings['priority'] : 0;
+      return $this;
+    }
+
+    public static function load_instance() {
+
+      $installed = false;
+      $instance = null;
+
+      if (class_exists('mod_jobs')) {
+        $mod_jobs = new mod_jobs();
+        if (!empty($mod_jobs->modules['job_agent_seo'])) {
+          $instance = $mod_jobs->modules['job_agent_seo'];
+          $installed = true;
+        }
+      }
+
+      if (empty($instance)) {
+        $instance = (new self())->apply_defaults();
+      }
+
+      return [$instance, $installed];
+    }
+
+    public function serve($kind, $installed) {
+
+    // An installed-but-disabled module takes its surfaces offline. Before
+    // installation the surfaces still serve with default settings, so
+    // deploying the files never interrupts crawling.
+      if ($installed && empty($this->status)) {
+        http_response_code(404);
+        exit;
+      }
+
+      $ttl = $this->regen_interval();
+      $token = cache::token('agent_seo_'. $kind, ['domain'], 'file', $ttl);
+
+      if (!$content = cache::get($token, $ttl, true)) {
+        if ($kind == 'llms') {
+          list($content) = $this->generate_llms();
+        } else {
+          $content = $this->generate_robots();
+        }
+        cache::set($token, $content);
+      }
+
+      header('Content-Type: text/plain; charset='. language::$selected['charset']);
+      header('Cache-Control: public, max-age=3600');
+
+      echo $content;
+      exit;
+    }
+
+  ######################################################################
+
+    public function generate_robots() {
+
+      $base = rtrim(document::ilink(''), '/');
+      $store = settings::get('store_name') ?: 'Store';
+      $hours = max(1, (int)($this->settings['regen_hours'] ?? 24));
+
+      $output = '# '. $store .' — '. $base .'/' . PHP_EOL
+              . '#' . PHP_EOL
+              . '# Generated by the Agent SEO add-on (LiteCart jobs module).' . PHP_EOL
+              . '# Regenerated every '. $hours .' hour(s) from live store data — do not edit.' . PHP_EOL
+              . PHP_EOL
+              . 'User-agent: *' . PHP_EOL
+              . 'Allow: /' . PHP_EOL
+              . PHP_EOL
+              . '# Admin and account/checkout paths: not public content, already' . PHP_EOL
+              . '# noindexed where applicable — keep crawlers out to save crawl budget.' . PHP_EOL
+              . 'Disallow: /admin/' . PHP_EOL
+              . 'Disallow: /checkout' . PHP_EOL
+              . 'Disallow: /login' . PHP_EOL
+              . 'Disallow: /create_account' . PHP_EOL
+              . 'Disallow: /edit_account' . PHP_EOL
+              . 'Disallow: /reset_password' . PHP_EOL
+              . 'Disallow: /withdrawal' . PHP_EOL
+              . 'Disallow: /regional_settings' . PHP_EOL
+              . 'Disallow: /order_process' . PHP_EOL
+              . PHP_EOL
+              . 'Sitemap: '. $base .'/feeds/sitemap.xml' . PHP_EOL
+              . 'Sitemap: '. $base .'/sitemap.xml' . PHP_EOL;
+
+      return $output;
+    }
+
+    public function generate_llms() {
+
+      language::set(settings::get('store_language_code'));
+
+      $base = rtrim(document::ilink(''), '/');
+      $store = settings::get('store_name') ?: 'Store';
+      $email = settings::get('store_email');
+      $currency_code = settings::get('store_currency_code') ?: 'USD';
+
+      $output = '# '. $store . PHP_EOL . PHP_EOL
+              . '> Online store at '. $base .'/ (generated '. date('Y-m-d') .' by the Agent SEO add-on; see the sitemap for the full URL list).' . PHP_EOL . PHP_EOL;
+
+    // Payments & shipping (enabled module names)
+      $payments = $this->enabled_module_names('mod_payment');
+      $shipping = $this->enabled_module_names('mod_shipping');
+
+      if (!empty($payments) || !empty($shipping)) {
+        $output .= '## Payments & shipping' . PHP_EOL . PHP_EOL;
+        if (!empty($payments)) $output .= '- Payment: '. implode(', ', $payments) . PHP_EOL;
+        if (!empty($shipping)) $output .= '- Shipping: '. implode(', ', $shipping) .' (rates calculated at checkout)' . PHP_EOL;
+        $output .= PHP_EOL;
+      }
+
+    // Catalog
+      $output .= '## Catalog' . PHP_EOL . PHP_EOL;
+
+      $categories = [];
+      $categories_query = functions::catalog_categories_query(0);
+
+      while ($category = database::fetch($categories_query)) {
+        $categories[] = $category;
+        $output .= '- ['. $category['name'] .']('. document::ilink('category', ['category_id' => $category['id']]) .')' . PHP_EOL;
+      }
+
+      $output .= PHP_EOL;
+
+    // Products (live inventory)
+      $output .= '## Products' . PHP_EOL . PHP_EOL
+               . 'Prices in '. $currency_code .'. Each product page carries schema.org Product structured data (price, currency, availability, SKU, image).' . PHP_EOL . PHP_EOL;
+
+      $products = 0;
+
+      $products_query = database::query(
+        "select p.id, pi.name, pi.short_description, pp.* from ". DB_TABLE_PREFIX ."products p
+        left join ". DB_TABLE_PREFIX ."products_info pi on (pi.product_id = p.id and pi.language_code = '". database::input(language::$selected['code']) ."')
+        left join ". DB_TABLE_PREFIX ."products_prices pp on (pp.product_id = p.id)
+        where p.status
+        order by p.id;"
+      );
+
+      while ($product = database::fetch($products_query)) {
+
+        $products++;
+
+        $line = '- ['. $product['name'] .']('. document::ilink('product', ['product_id' => $product['id']]) .')';
+
+        if (isset($product[$currency_code]) && $product[$currency_code] !== null) {
+          $line .= ': '. number_format((float)$product[$currency_code], 2) .' '. $currency_code;
+        }
+
+        $short = trim(preg_replace('#\s+#', ' ', strip_tags((string)$product['short_description'])));
+
+        if ($short !== '') {
+          if (mb_strlen($short) > 140) $short = mb_substr($short, 0, 137) .'...';
+          $line .= ' — '. $short;
+        }
+
+        $output .= $line . PHP_EOL;
+      }
+
+      $output .= PHP_EOL;
+
+    // Contact
+      $output .= '## Contact' . PHP_EOL . PHP_EOL;
+
+      if (!empty($email)) $output .= '- Email: '. $email . PHP_EOL;
+      $output .= '- Customer service: '. document::ilink('customer_service') . PHP_EOL . PHP_EOL;
+
+    // Agents & crawlers
+      $output .= '## For agents and crawlers' . PHP_EOL . PHP_EOL
+               . '- Sitemap: '. $base .'/sitemap.xml (canonical feed: '. $base .'/feeds/sitemap.xml)' . PHP_EOL
+               . '- robots.txt: '. $base .'/robots.txt' . PHP_EOL
+               . '- MCP endpoint: '. $base .'/mcp (LiteCart Model Context Protocol server; requires a store account via HTTP Basic auth)' . PHP_EOL
+               . '- Checkout requires a human: payment steps complete on interactive payment-provider pages.' . PHP_EOL;
+
+      return [$output, $products, count($categories)];
+    }
+
+    private function enabled_module_names($manager_class) {
+
+      $names = [];
+
+      if (!class_exists($manager_class)) return $names;
+
+      $manager = new $manager_class();
+
+      if (empty($manager->modules)) return $names;
+
+      foreach ($manager->modules as $module) {
+        if (!empty($module->status)) $names[] = $module->name;
+      }
+
+      return $names;
+    }
+  }
