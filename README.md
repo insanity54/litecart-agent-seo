@@ -40,6 +40,40 @@ That's it — no admin steps. Verify:
   `/feeds/sitemap.xml`
 - `https://your-store.example/llms.txt` returns your summary
 
+## Development: automated releases
+
+This repository cuts a GitHub release on every push to `main`, via a
+[Husky](https://github.com/typicode/husky) **pre-push** hook
+(`.husky/pre-push`). A pre-commit hook can't do this — the commit
+doesn't exist yet at commit time — so pre-push is used instead.
+
+One-time setup after cloning:
+
+```sh
+npm install   # installs Husky and activates the hooks (prepare script)
+gh auth login # required for the hook to create releases
+```
+
+On each push to `main` with new commits, the hook:
+
+1. Computes the next semver tag from the commits since the last
+   `vX.Y.Z` tag (conventional-commit rules: breaking change → major,
+   `feat:` → minor, otherwise patch; the first release is `v1.0.0`).
+2. Tags the pushed commit and pushes `main` plus the tag.
+3. Creates the GitHub release with
+   `gh release create <tag> --generate-notes`.
+
+Pushes to other branches, tag-only pushes, and re-pushes of an
+already-released commit are ignored. If `gh` is missing or not
+authenticated, the hook warns and lets the push proceed without a
+release so work is never blocked.
+
+Overrides:
+
+- `RELEASE_BUMP=major|minor|patch git push` — force a bump level.
+- `RELEASE_DRY_RUN=1 git push` — print the tag/release command the
+  hook would run, create nothing.
+
 ## Notes
 
 - **`/sitemap.xml` duplicates the feed, it doesn't replace it.**

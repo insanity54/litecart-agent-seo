@@ -1,0 +1,111 @@
+#!/bin/sh
+# Husky pre-push: cut a semver GitHub release for pushes to main.
+#
+# On every push to main that carries new commits, this hook:
+#   1. computes the next semver tag (conventional-commit bump, see below),
+#   2. tags the pushed commit and pushes main + the tag,
+#   3. creates a GitHub release with `gh release create --generate-notes`.
+#
+# Bump rules (commits since the last vX.Y.Z tag):
+#   - "BREAKING CHANGE" in body, or "type!:" / "type(scope)!:"  -> major
+#   - "feat:" / "feat(scope):"                                  -> minor
+#   - anything else                                             -> patch
+# First release (no tag yet) is v1.0.0.
+# Force a bump with:  RELEASE_BUMP=major|minor|patch git push
+# Preview only with:  RELEASE_DRY_RUN=1 git push   (tags nothing, pushes normally)
+#
+# A pre-commit hook can't do this — the commit doesn't exist yet there.
+# Pre-push is the hook that fires on `git push`.
+
+set -eu
+
+# Recursion guard: the hook pushes main+tag itself (see below); refuse to
+# re-enter when that inner push triggers this hook again.
+[ -n "${LITECART_AUTO_RELEASE:-}" ] && exit 0
+
+# Only releases pushes to main; every other ref (branches, tags) is ignored.
+refs=$(cat)
+main_line=$(printf '%s\n' "$refs" | awk '$3 == "refs/heads/main" { print; exit }')
+[ -n "$main_line" ] || exit 0
+
+local_sha=$(printf '%s\n' "$main_line" | awk '{ print $2 }')
+remote_sha=$(printf '%s\n' "$main_line" | awk '{ print $4 }')
+zero_sha='0000000000000000000000000000000000000000'
+
+# Deleting main, or pushing nothing new: nothing to release.
+case "$local_sha" in "$zero_sha") exit 0 ;; esac
+[ "$local_sha" != "$remote_sha" ] || exit 0
+
+# Already released this exact commit: don't bump twice on a re-push.
+if git tag --points-at "$local_sha" --list 'v[0-9]*.[0-9]*.[0-9]*' | grep -q .; then
+  echo "pre-push: $local_sha already has a version tag, skipping release."
+  exit 0
+fi
+
+# --- compute next version ---------------------------------------------------
+latest=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' "$local_sha" 2>/dev/null || true)
+
+if [ -z "$latest" ]; then
+  new_version='1.0.0'
+else
+  current=${latest#v}
+  major=$(printf '%s' "$current" | cut -d. -f1)
+  minor=$(printf '%s' "$current" | cut -d. -f2)
+  patch=$(printf '%s' "$current" | cut -d. -f3)
+  range="$latest..$local_sha"
+
+  bump=${RELEASE_BUMP:-}
+  if [ -z "$bump" ]; then
+    if git log "$range" --pretty=format:'%B' | grep -Eq 'BREAKING CHANGE|^[A-Za-z]+(\([^)]*\))?!:'; then
+      bump='major'
+    elif git log "$range" --pretty=format:'%s' | grep -Eq '^feat(\([^)]*\))?:'; then
+      bump='minor'
+    else
+      bump='patch'
+    fi
+  fi
+
+  case "$bump" in
+    major) major=$((major + 1)); minor=0; patch=0 ;;
+    minor) minor=$((minor + 1)); patch=0 ;;
+    patch) patch=$((patch + 1)) ;;
+    *) echo "pre-push: RELEASE_BUMP must be major, minor or patch (got '$bump')." >&2; exit 1 ;;
+  esac
+  new_version="$major.$minor.$patch"
+fi
+
+tag="v$new_version"
+
+# --- dry run ----------------------------------------------------------------
+if [ -n "${RELEASE_DRY_RUN:-}" ]; then
+  echo "pre-push [dry-run]: would create and push tag $tag for $local_sha, then run:"
+  echo "  gh release create $tag --target $local_sha --title $tag --generate-notes"
+  exit 0
+fi
+
+# --- release ----------------------------------------------------------------
+# No gh (or no auth): warn and let the push proceed untagged rather than
+# blocking the push. Fix with `gh auth login`, then merge/push again.
+if ! command -v gh >/dev/null 2>&1; then
+  echo "pre-push: warning: 'gh' not found, skipping GitHub release for $tag." >&2
+  echo "pre-push: install the GitHub CLI and run 'gh auth login', then push again." >&2
+  exit 0
+fi
+if ! gh auth status >/dev/null 2>&1; then
+  echo "pre-push: warning: 'gh' is not authenticated, skipping GitHub release for $tag." >&2
+  echo "pre-push: run 'gh auth login', then push again." >&2
+  exit 0
+fi
+
+echo "pre-push: creating release $tag for $local_sha ..."
+git tag -a "$tag" -m "Release $tag" "$local_sha" </dev/null
+
+# Push main + tag from inside the hook (guarded above against recursion);
+# git's own push then finds everything up to date. The tag push uploads the
+# commit objects too, so the commit exists on GitHub before the release.
+LITECART_AUTO_RELEASE=1 git push origin "$local_sha:refs/heads/main" "refs/tags/$tag" </dev/null
+
+# --generate-notes: release notes are built from commits since the last tag.
+gh release create "$tag" --target "$local_sha" --title "$tag" --generate-notes </dev/null
+
+echo "pre-push: released $tag"
