@@ -59,7 +59,9 @@ On each push to `main` with new commits, the hook:
 1. Computes the next semver tag from the commits since the last
    `vX.Y.Z` tag (conventional-commit rules: breaking change → major,
    `feat:` → minor, otherwise patch; the first release is `v1.0.0`).
-2. Tags the pushed commit and pushes `main` plus the tag.
+2. Tags the pushed commit and pushes the tag (git's own push moves
+   `main`; pushing `main` from inside the hook would make git's push
+   fail with a ref-lock error).
 3. Creates the GitHub release with
    `gh release create <tag> --generate-notes`.
 

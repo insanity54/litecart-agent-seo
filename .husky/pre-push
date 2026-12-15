@@ -3,8 +3,14 @@
 #
 # On every push to main that carries new commits, this hook:
 #   1. computes the next semver tag (conventional-commit bump, see below),
-#   2. tags the pushed commit and pushes main + the tag,
+#   2. tags the pushed commit and pushes ONLY the tag,
 #   3. creates a GitHub release with `gh release create --generate-notes`.
+#
+# Pushing only the tag from inside the hook is deliberate: the tag push
+# uploads the commit objects (so the commit exists on GitHub for the
+# release), while `main` itself is left for git's own push to move —
+# pushing main here too makes git's push fail with a ref-lock error
+# ("cannot lock ref ... expected <old-sha>") even though it succeeded.
 #
 # Bump rules (commits since the last vX.Y.Z tag):
 #   - "BREAKING CHANGE" in body, or "type!:" / "type(scope)!:"  -> major
@@ -19,7 +25,7 @@
 
 set -eu
 
-# Recursion guard: the hook pushes main+tag itself (see below); refuse to
+# Recursion guard: the hook pushes the tag itself (see below); refuse to
 # re-enter when that inner push triggers this hook again.
 [ -n "${LITECART_AUTO_RELEASE:-}" ] && exit 0
 
@@ -36,9 +42,54 @@ zero_sha='0000000000000000000000000000000000000000'
 case "$local_sha" in "$zero_sha") exit 0 ;; esac
 [ "$local_sha" != "$remote_sha" ] || exit 0
 
-# Already released this exact commit: don't bump twice on a re-push.
-if git tag --points-at "$local_sha" --list 'v[0-9]*.[0-9]*.[0-9]*' | grep -q .; then
-  echo "pre-push: $local_sha already has a version tag, skipping release."
+# Non-fast-forward push: git will reject it anyway, so don't tag a commit
+# that is about to be refused. (Overwrite case: unset or re-tag manually.)
+if [ "$remote_sha" != "$zero_sha" ] && ! git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
+  echo "pre-push: remote main is not an ancestor of $local_sha (non-fast-forward?), skipping release." >&2
+  exit 0
+fi
+
+# gh missing or unauthenticated: warn and let the push proceed untagged
+# rather than blocking it. Fix with `gh auth login`, then push again.
+gh_ready() {
+  if ! command -v gh >/dev/null 2>&1; then
+    echo "pre-push: warning: 'gh' not found, skipping GitHub release." >&2
+    echo "pre-push: install the GitHub CLI and run 'gh auth login', then push again." >&2
+    return 1
+  fi
+  if ! gh auth status >/dev/null 2>&1; then
+    echo "pre-push: warning: 'gh' is not authenticated, skipping GitHub release." >&2
+    echo "pre-push: run 'gh auth login', then push again." >&2
+    return 1
+  fi
+}
+
+# Push tag (only — never main, see header) and create its GitHub release.
+# Idempotent: safe to re-run if a previous attempt died mid-hook.
+publish_release() {
+  rel_tag=$1
+  rel_sha=$2
+  echo "pre-push: creating release $rel_tag for $rel_sha ..."
+  git tag -a "$rel_tag" -m "Release $rel_tag" "$rel_sha" </dev/null 2>/dev/null || true
+  LITECART_AUTO_RELEASE=1 git push origin "refs/tags/$rel_tag" </dev/null
+  gh release create "$rel_tag" --target "$rel_sha" --title "$rel_tag" --generate-notes </dev/null
+  echo "pre-push: released $rel_tag"
+}
+
+# Already tagged this exact commit: a previous attempt may have died
+# after tagging but before releasing — ensure the release exists.
+existing_tag=$(git tag --points-at "$local_sha" --list 'v[0-9]*.[0-9]*.[0-9]*' | head -n 1)
+if [ -n "$existing_tag" ]; then
+  if [ -n "${RELEASE_DRY_RUN:-}" ]; then
+    echo "pre-push [dry-run]: $local_sha already tagged $existing_tag; would ensure its GitHub release exists."
+    exit 0
+  fi
+  gh_ready || exit 0
+  if gh release view "$existing_tag" >/dev/null 2>&1; then
+    echo "pre-push: $local_sha already released as $existing_tag, skipping."
+    exit 0
+  fi
+  publish_release "$existing_tag" "$local_sha"
   exit 0
 fi
 
@@ -83,29 +134,5 @@ if [ -n "${RELEASE_DRY_RUN:-}" ]; then
   exit 0
 fi
 
-# --- release ----------------------------------------------------------------
-# No gh (or no auth): warn and let the push proceed untagged rather than
-# blocking the push. Fix with `gh auth login`, then merge/push again.
-if ! command -v gh >/dev/null 2>&1; then
-  echo "pre-push: warning: 'gh' not found, skipping GitHub release for $tag." >&2
-  echo "pre-push: install the GitHub CLI and run 'gh auth login', then push again." >&2
-  exit 0
-fi
-if ! gh auth status >/dev/null 2>&1; then
-  echo "pre-push: warning: 'gh' is not authenticated, skipping GitHub release for $tag." >&2
-  echo "pre-push: run 'gh auth login', then push again." >&2
-  exit 0
-fi
-
-echo "pre-push: creating release $tag for $local_sha ..."
-git tag -a "$tag" -m "Release $tag" "$local_sha" </dev/null
-
-# Push main + tag from inside the hook (guarded above against recursion);
-# git's own push then finds everything up to date. The tag push uploads the
-# commit objects too, so the commit exists on GitHub before the release.
-LITECART_AUTO_RELEASE=1 git push origin "$local_sha:refs/heads/main" "refs/tags/$tag" </dev/null
-
-# --generate-notes: release notes are built from commits since the last tag.
-gh release create "$tag" --target "$local_sha" --title "$tag" --generate-notes </dev/null
-
-echo "pre-push: released $tag"
+gh_ready || exit 0
+publish_release "$tag" "$local_sha"
