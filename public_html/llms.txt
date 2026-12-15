@@ -1,0 +1,33 @@
+# Grimtech Retro Shop
+
+> Small US-based shop for retro gaming goods: Japanese Nintendo 64 cartridges, N64 accessories and stickers, and handmade crafts (paracord). Secure checkout with Bitcoin/Lightning (BTCPay), PayPal, or card. Shipping rates are calculated at checkout via Shippo. Questions: shop@grimtech.net or the customer service page.
+
+## Shop
+
+- [Home](https://shop.grimtech.net/)
+- [N64](https://shop.grimtech.net/n64-c-1/): Japanese N64 cartridges and accessories
+- [Crafts](https://shop.grimtech.net/crafts-c-2/): handmade paracord goods
+- [Stickers](https://shop.grimtech.net/stickers-c-3/): gaming stickers
+- [Customer service](https://shop.grimtech.net/customer-service)
+
+## Products
+
+Prices in USD. Each product page carries schema.org Product structured data (price, currency, availability, SKU, image).
+
+- [Hey You Pikachu! [JP]](https://shop.grimtech.net/n64-c-1/hey-you-pikachu-jp-p-1): $14.50
+- [Yoshi's Story [JP]](https://shop.grimtech.net/n64-c-1/yoshis-story-jp-p-3): $9.90
+- [Super Smash Bros. [JP]](https://shop.grimtech.net/n64-c-1/super-smash-bros-jp-p-4): $9.95
+- [Paracord keychain](https://shop.grimtech.net/crafts-c-2/paracord-keychain-p-2): $8.00
+- [N64 Controller Sticker](https://shop.grimtech.net/stickers-c-3/n64-controller-sticker-p-6): $3.00
+
+## For agents and crawlers
+
+- Sitemap: https://shop.grimtech.net/sitemap.xml (canonical feed: https://shop.grimtech.net/feeds/sitemap.xml)
+- robots.txt: https://shop.grimtech.net/robots.txt
+- MCP endpoint: https://shop.grimtech.net/mcp — LiteCart Model Context Protocol server. It requires a store account (HTTP Basic auth). Anonymous catalog access is via the HTML pages, structured data, and sitemap above.
+- Checkout requires a human: payment steps complete on interactive payment-provider pages (BTCPay / PayPal), so agents should link customers to the product pages rather than attempting programmatic purchase.
+
+## Contact
+
+- Email: shop@grimtech.net
+- Customer service: https://shop.grimtech.net/customer-service

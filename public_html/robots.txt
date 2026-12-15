@@ -1,0 +1,24 @@
+# Grimtech Retro Shop — https://shop.grimtech.net/
+#
+# Crawlers and agents are welcome. Product and category pages are the
+# indexable surface; the XML sitemap lists every public URL.
+# (/sitemap.xml is served by the Agent SEO add-on route; the canonical
+# feed also lives at /feeds/sitemap.xml.)
+
+User-agent: *
+Allow: /
+
+# Admin and account/checkout paths: not public content, already noindexed
+# where applicable — keep crawlers out to save crawl budget.
+Disallow: /admin/
+Disallow: /checkout
+Disallow: /login
+Disallow: /create_account
+Disallow: /edit_account
+Disallow: /reset_password
+Disallow: /withdrawal
+Disallow: /regional_settings
+Disallow: /order_process
+
+Sitemap: https://shop.grimtech.net/feeds/sitemap.xml
+Sitemap: https://shop.grimtech.net/sitemap.xml
