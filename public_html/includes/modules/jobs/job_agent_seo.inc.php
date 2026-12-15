@@ -6,7 +6,7 @@
     public $name = 'Agent SEO';
     public $description = 'Generates robots.txt and llms.txt for search engines, LLMs, and agents on a configurable schedule (with live inventory), and serves the sitemap at /sitemap.xml.';
     public $author = 'Grimtech';
-    public $version = '1.1.0';
+    public $version = '1.1.1';
     public $website = 'https://shop.grimtech.net';
     public $priority = 0;
 
@@ -240,7 +240,6 @@
       $output .= '## For agents and crawlers' . PHP_EOL . PHP_EOL
                . '- Sitemap: '. $base .'/sitemap.xml (canonical feed: '. $base .'/feeds/sitemap.xml)' . PHP_EOL
                . '- robots.txt: '. $base .'/robots.txt' . PHP_EOL
-               . '- MCP endpoint: '. $base .'/mcp (LiteCart Model Context Protocol server; requires a store account via HTTP Basic auth)' . PHP_EOL
                . '- Checkout requires a human: payment steps complete on interactive payment-provider pages.' . PHP_EOL;
 
       return [$output, $products, count($categories)];

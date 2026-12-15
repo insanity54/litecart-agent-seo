@@ -3,8 +3,8 @@
 A free [LiteCart](https://www.litecart.net) add-on that makes a store
 easy for search engines, LLMs, and agents to find, crawl, and index.
 
-LiteCart already ships a sitemap at `/feeds/sitemap.xml`, Product
-structured data, and an MCP endpoint. This add-on adds the three
+LiteCart already ships a sitemap at `/feeds/sitemap.xml` and Product
+structured data. This add-on adds the three
 conventional discovery surfaces crawlers and agents probe for — as a
 proper **jobs module** (Admin → Modules → Jobs) that **generates the
 files dynamically from live store data and caches them**:
@@ -110,6 +110,3 @@ disabled).
 - Account/checkout pages are already `noindex` in LiteCart (meta tag
   or `X-Robots-Tag`); the `Disallow` rules just keep crawlers from
   wasting budget fetching them.
-- The built-in MCP endpoint (`/mcp`) requires account authentication,
-  so anonymous agents can't use it — `llms.txt` documents this and
-  points agents at the public HTML/sitemap surface instead.

@@ -21,7 +21,7 @@ How each piece works:
   instance when not yet installed — so the pages serve before
   installation, and 404 only when an installed module is disabled.
 - `includes/routes/url_agent_seo.inc.php` — class `url_agent_seo`
-  (mirrors core's `url_mcp`): `#^sitemap\.xml$#` → page
+  (mirrors core route-class style): `#^sitemap\.xml$#` → page
   `feeds/sitemap.xml`, `#^robots\.txt$#` → `agent_seo/robots`,
   `#^llms\.txt$#` → `agent_seo/llms`, all `'redirect' => false`.
   Add-on route classes are glob-loaded from `includes/routes/` and
