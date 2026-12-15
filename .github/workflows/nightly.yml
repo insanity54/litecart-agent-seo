@@ -1,0 +1,82 @@
+name: Nightly CI
+
+# Runs every night (03:00 UTC) so a broken add-on file is caught even
+# when nothing has changed — e.g. a LiteCart core update that moves
+# the built-in sitemap feed page or changes route conventions.
+# Also runnable on demand from the Actions tab.
+
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: Lint & validate add-on files
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+
+      - name: PHP syntax check (php -l)
+        shell: bash
+        run: |
+          set -euo pipefail
+          fail=0
+          while IFS= read -r -d '' file; do
+            echo "Linting $file"
+            php -l "$file" || fail=1
+          done < <(find public_html -name '*.php' -print0)
+          exit $fail
+
+      - name: Route class matches filename and points at built-in feed
+        shell: bash
+        run: |
+          set -euo pipefail
+          route="public_html/includes/routes/url_sitemap.inc.php"
+          test -f "$route"
+          grep -q 'class url_sitemap' "$route"
+          grep -q "'pattern' => '#\^sitemap\\\\\.xml\$#'" "$route"
+          grep -q "'page' => 'feeds/sitemap.xml'" "$route"
+          grep -q "'redirect' => false" "$route"
+          echo "Route OK: url_sitemap class serves feeds/sitemap.xml at /sitemap.xml without redirect"
+
+      - name: robots.txt rules present
+        shell: bash
+        run: |
+          set -euo pipefail
+          f="public_html/robots.txt"
+          test -f "$f"
+          grep -q '^User-agent:' "$f"
+          grep -q '^Allow:' "$f"
+          grep -q '^Disallow:' "$f"
+          grep -q '^Sitemap:' "$f"
+          grep -q '^Sitemap:.*sitemap\.xml$' "$f"
+          echo "robots.txt OK"
+
+      - name: llms.txt is a curated markdown summary
+        shell: bash
+        run: |
+          set -euo pipefail
+          f="public_html/llms.txt"
+          test -f "$f"
+          head -1 "$f" | grep -q '^# '
+          grep -q '^## ' "$f"
+          echo "llms.txt OK"
+
+      - name: Required files shipped in public_html/
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f public_html/robots.txt
+          test -f public_html/llms.txt
+          test -f public_html/includes/routes/url_sitemap.inc.php
+          echo "All three add-on files present"
